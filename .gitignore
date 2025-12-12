@@ -1,0 +1,10 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Local databases / artifacts
+logger/survey.db
+
+# OS / editor
+.DS_Store

@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<vxml version="2.1" xmlns="http://www.w3.org/2001/vxml">
+  <!--
+    CVP VoiceXML Survey App
+    Flow:
+      1) Greet caller
+      2) Capture ANI
+      3) Ask 3 questions
+      4) POST results to logger service
+  -->
+
+  <var name="ani" expr="''"/>
+
+  <form id="start">
+    <block>
+      <prompt>
+        Welcome. Thank you for calling. We will ask three quick survey questions.
+      </prompt>
+
+      <!-- Best-effort ANI capture across platforms/vendors -->
+      <script><![CDATA[
+        (function () {
+          function pickAniCandidate() {
+            try {
+              if (typeof session !== 'undefined') {
+                if (session.telephone && session.telephone.ani) return String(session.telephone.ani);
+                if (session.cisco && session.cisco.ani) return String(session.cisco.ani);
+                if (session.connection && session.connection.remote && session.connection.remote.uri) return String(session.connection.remote.uri);
+              }
+            } catch (e) {}
+            return '';
+          }
+
+          function normalizeAni(s) {
+            if (!s) return '';
+            // Convert things like "tel:+14085551212" or "sip:+14085551212@..." into digits/+.
+            s = s.replace(/^tel:/i, '');
+            s = s.replace(/^sip:/i, '');
+            // If there's a domain part, drop it.
+            var at = s.indexOf('@');
+            if (at >= 0) s = s.substring(0, at);
+            // Keep + and digits only.
+            s = s.replace(/[^+0-9]/g, '');
+            return s;
+          }
+
+          ani = normalizeAni(pickAniCandidate());
+        })();
+      ]]></script>
+
+      <prompt>
+        <value expr="ani !== '' ? 'We have your caller ID as ' + ani + '.' : 'We could not detect your caller ID.'"/>
+      </prompt>
+
+      <goto next="#q1"/>
+    </block>
+  </form>
+
+  <!-- Q1: 1-5 satisfaction -->
+  <form id="q1">
+    <field name="q1" type="digits?">
+      <prompt>
+        Question 1. On a scale of 1 to 5, where 1 is very dissatisfied and 5 is very satisfied, how satisfied were you today?
+        Please enter a number from 1 to 5.
+      </prompt>
+      <grammar mode="dtmf" root="DIGIT">
+        <![CDATA[
+          #JSGF V1.0;
+          grammar DIGIT;
+          public <DIGIT> = (1|2|3|4|5);
+        ]]>
+      </grammar>
+      <noinput>
+        <prompt>I did not hear anything. Please enter a number from 1 to 5.</prompt>
+        <reprompt/>
+      </noinput>
+      <nomatch>
+        <prompt>Sorry, that was not a valid choice. Please enter a number from 1 to 5.</prompt>
+        <reprompt/>
+      </nomatch>
+      <filled>
+        <goto next="#q2"/>
+      </filled>
+    </field>
+  </form>
+
+  <!-- Q2: 0-10 recommend -->
+  <form id="q2">
+    <field name="q2" type="digits?">
+      <prompt>
+        Question 2. From 0 to 10, how likely are you to recommend us to a friend or colleague?
+        Please enter a number from 0 to 10.
+      </prompt>
+      <grammar mode="dtmf" root="SCORE">
+        <![CDATA[
+          #JSGF V1.0;
+          grammar SCORE;
+          public <SCORE> = (0|1|2|3|4|5|6|7|8|9|10);
+        ]]>
+      </grammar>
+      <noinput>
+        <prompt>I did not hear anything. Please enter a number from 0 to 10.</prompt>
+        <reprompt/>
+      </noinput>
+      <nomatch>
+        <prompt>Sorry, that was not a valid choice. Please enter a number from 0 to 10.</prompt>
+        <reprompt/>
+      </nomatch>
+      <filled>
+        <goto next="#q3"/>
+      </filled>
+    </field>
+  </form>
+
+  <!-- Q3: reason bucket -->
+  <form id="q3">
+    <field name="q3" type="digits?">
+      <prompt>
+        Question 3. What was your primary reason for calling?
+        Press 1 for billing, 2 for technical support, 3 for sales, or 4 for something else.
+      </prompt>
+      <grammar mode="dtmf" root="REASON">
+        <![CDATA[
+          #JSGF V1.0;
+          grammar REASON;
+          public <REASON> = (1|2|3|4);
+        ]]>
+      </grammar>
+      <noinput>
+        <prompt>I did not hear anything. Press 1 for billing, 2 for technical support, 3 for sales, or 4 for something else.</prompt>
+        <reprompt/>
+      </noinput>
+      <nomatch>
+        <prompt>Sorry, that was not a valid choice. Press 1 for billing, 2 for technical support, 3 for sales, or 4 for something else.</prompt>
+        <reprompt/>
+      </nomatch>
+      <filled>
+        <goto next="#submit"/>
+      </filled>
+    </field>
+  </form>
+
+  <form id="submit">
+    <block>
+      <prompt>Thank you. Please hold while we record your responses.</prompt>
+
+      <!--
+        Send results to the logger service.
+        Update LOGGING_ENDPOINT to your reachable host/port.
+      -->
+      <var name="LOGGING_ENDPOINT" expr="'http://YOUR-LOGGER-HOST:5000/api/survey'"/>
+
+      <data name="logResult" srcexpr="LOGGING_ENDPOINT" method="post" enctype="application/x-www-form-urlencoded">
+        <param name="ani" expr="ani"/>
+        <param name="q1" expr="q1"/>
+        <param name="q2" expr="q2"/>
+        <param name="q3" expr="q3"/>
+      </data>
+
+      <prompt>Your responses have been recorded. Goodbye.</prompt>
+      <disconnect/>
+    </block>
+  </form>
+
+</vxml>
